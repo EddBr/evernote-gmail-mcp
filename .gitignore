@@ -1,0 +1,16 @@
+# Claude Code — machine-local settings (permission allowlists, per-machine overrides)
+.claude/settings.local.json
+
+# Scratch and working files
+scratchpad/
+*.tmp
+*.log
+.DS_Store
+
+# Environment / credentials — never commit
+.env
+.env.*
+*.pem
+*.key
+credentials.json
+token.json
