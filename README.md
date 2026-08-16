@@ -16,13 +16,15 @@ agent processing untrusted email should not hold a send tool.
 The mail server needs an AOL **app password**; account passwords do not work for
 IMAP. Generate one at myaccount.aol.com under Security → Manage app passwords.
 
-`.mcp.json` reads both values from the environment, so no credential is stored
-in the repo:
+Put it in `../aol-mcp-server/.env`, which is gitignored:
 
 ```bash
-export AOL_EMAIL='you@aol.com'
-export AOL_APP_PASSWORD='...'
+cp ../aol-mcp-server/.env.example ../aol-mcp-server/.env
+$EDITOR ../aol-mcp-server/.env
 ```
+
+The server reads that file from its own directory regardless of where it was
+launched, so nothing needs exporting into your shell.
 
 `.mcp.json` currently points at the sibling checkout by absolute path, which is
 machine-specific. Once the fork is pushed, switch it to a pinned commit —

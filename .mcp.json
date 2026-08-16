@@ -3,11 +3,7 @@
     "aol": {
       "type": "stdio",
       "command": "/home/eddie/Code/claudecode/evernote-bending-spoons/aol-mcp-server/.venv/bin/python",
-      "args": ["/home/eddie/Code/claudecode/evernote-bending-spoons/aol-mcp-server/server.py"],
-      "env": {
-        "AOL_EMAIL": "${AOL_EMAIL}",
-        "AOL_APP_PASSWORD": "${AOL_APP_PASSWORD}"
-      }
+      "args": ["/home/eddie/Code/claudecode/evernote-bending-spoons/aol-mcp-server/server.py"]
     }
   }
 }
