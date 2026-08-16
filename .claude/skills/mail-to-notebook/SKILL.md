@@ -1,11 +1,11 @@
 ---
 name: mail-to-notebook
-description: Collate a group of related emails from Gmail into a structured set of Evernote notebooks — a summary notebook plus one notebook per domain, each holding an explainer digest and the original source emails. Use when the user wants email scattered across their inbox gathered into one place about a topic, trip, project, purchase, event, or move. Triggers on "put my <topic> emails into Evernote", "make me a notebook for <trip>", "collate <topic> from my email".
+description: Collate a group of related emails from AOL Mail into a structured set of Evernote notebooks — a summary notebook plus one notebook per domain, each holding an explainer digest and the original source emails. Use when the user wants email scattered across their inbox gathered into one place about a topic, trip, project, purchase, event, or move. Triggers on "put my <topic> emails into Evernote", "make me a notebook for <trip>", "collate <topic> from my email".
 ---
 
 # Mail to Notebook
 
-Turn a scattered set of Gmail threads into a small shelf of Evernote notebooks with a navigable summary at the front.
+Turn a scattered set of AOL Mail messages into a small shelf of Evernote notebooks with a navigable summary at the front.
 
 ## Output shape
 
@@ -24,7 +24,7 @@ Inside each section notebook, two kinds of note:
 | Layer | Purpose | Naming |
 |---|---|---|
 | **Explainer** | One per section. Facts extracted and combined from several emails, plus a list of the references behind it. | `✈️ Flights` — emoji first so it sorts above the references |
-| **Reference** | One per source email or thread. Verbatim archive, lightly cleaned. | `Source — Delta booking confirmation (2026-01-14)` |
+| **Reference** | One per source email, or per collapsed reply chain. Verbatim archive, lightly cleaned. | `Source — Delta booking confirmation (2026-01-14)` |
 
 The summary names the section notebooks. Each explainer names its references. Nothing points upward — keeps the graph acyclic and readable.
 
@@ -38,37 +38,54 @@ The user approves the email list before *anything* is created in Evernote. Evern
 
 ## Phase 1 — Scope
 
-Discover the Gmail tools first — do not assume tool names:
+Discover the mail tools first — do not assume tool names:
 
 ```
-ToolSearch("+gmail search messages")
+ToolSearch("+aol search emails")
 ```
 
-Turn the user's plain-English topic into **several** Gmail queries, not one. A single query always misses things. Sweep from independent angles so a miss on one axis is caught by another:
+Turn the user's plain-English topic into **several** searches, not one. A single search always misses things. Sweep from independent angles so a miss on one axis is caught by another:
 
-- **By sender domain** — airlines, hotel chains, the embassy, booking aggregators
-- **By keyword** — "booking reference", "confirmation", "itinerary", "appointment"
-- **By date window** — everything in the weeks around the known dates
-- **By attachment** — `has:attachment` narrowed to the window; tickets and visa letters arrive as PDFs
+- **By sender** — `search_in: "FROM"` with airline, hotel, embassy, and aggregator domains as terms
+- **By keyword** — `terms: ["booking reference", "confirmation", "itinerary", "appointment"]`, which are OR'd
+- **By date window** — omit `terms` entirely and pass only `since`/`before` to see everything in the period
+- **By attachment** — `has_attachment: true` narrowed to the window; tickets and visa letters arrive as PDFs
 
-See `references/domains.md` for per-topic checklists (trips, house moves, purchases, events) and Gmail query grammar.
+Add `exclude: ["unsubscribe"]` to any keyword sweep. It is the best single noise filter available — transactional mail rarely carries an unsubscribe link, marketing almost always does.
 
-Run the queries in parallel. Deduplicate by thread ID.
+Run the searches in parallel. See `references/domains.md` for per-topic checklists and the full IMAP search grammar.
+
+**Five things about this mailbox that Gmail habits get wrong:**
+
+**`search_in: "ALL"` means from/subject/body — not "every message."** It is a field selector, not a scope. To match everything in a window, omit `terms`.
+
+**Matching is plain substring, with no wildcards or operators.** There is no `from:*.gov`. A domain sweep is `search_in: "FROM"` with `terms: ["embassy.gov"]`, and partial domains match, so `["airline.com"]` catches every subdomain sender.
+
+**`before` is exclusive, `since` is inclusive.** To cover March, pass `since: "2026-03-01", before: "2026-04-01"`.
+
+**Sweep `folder: "*"` at least once.** Unlike Gmail's single archive, AOL scatters mail across folders, and filters may have filed the confirmation you need. This includes Trash and Bulk Mail — worth searching, but if a match surfaces from either, say so in the proposal table. A booking confirmation sitting in Bulk Mail is itself information.
+
+**There are no threads.** Deduplicate on `Message-ID`, which every result block carries. Then collapse near-duplicates by subject: a reply chain arrives as several separate messages, and the last one usually contains all the earlier text quoted. Prefer the latest, and note in the reference note that it supersedes earlier copies.
+
+Results are capped by `count` and the tool says so when it truncates. If you see that, narrow the window rather than blindly raising the cap — a sweep that returns 100 marketing emails is the wrong sweep.
+
+**Capture the handle** (`folder:uid`) for every candidate as you go. Every later phase addresses messages by handle.
 
 ## Phase 2 — Propose
 
 Show the candidates as a table before touching Evernote:
 
 ```
-#   Date        From                  Subject                          Why matched         Att.
-1   2026-01-14  noreply@airline.example   Your trip confirmation NYC   flight · booking    2 PDF
-2   2026-01-20  no-reply@embassy.example  ESTA application approved    visa · keyword      —
-3   2026-02-02  deals@airline.example     Save 30% on your next flight sender only  ← weak
+#   Date        From                      Subject                       Folder      Why matched       Att.
+1   2026-01-14  noreply@airline.example   Your trip confirmation NYC    INBOX       flight · booking  2 PDF
+2   2026-01-20  no-reply@embassy.example  ESTA application approved     Bulk Mail   visa · keyword    —
+3   2026-02-02  deals@airline.example     Save 30% on your next flight  INBOX       sender only ← weak
 ```
 
 Rules for this table:
 - **Flag weak matches explicitly.** Row 3 above is marketing noise. Say so — do not silently include it and do not silently drop it.
-- **Say what you searched**, so gaps are visible. "I searched the airline, the embassy, and `has:attachment` in Jan–Mar. I did not find hotel bookings — is accommodation booked?"
+- **Show the folder.** Row 2 was filed into Bulk Mail by a filter; the user probably wants to know their embassy mail is being junked.
+- **Say what you searched**, so gaps are visible. "I searched the airline and the embassy by sender, swept all folders for 'booking reference', and checked attachments across Jan–Mar. I did not find hotel bookings — is accommodation booked?"
 - Ask the user to strike rows by number. Then proceed.
 
 If the sweep found nothing, say that plainly and ask for a sender or date hint. Do not create empty notebooks.
@@ -106,7 +123,17 @@ Four things matter here.
 
 **Tag every note** with `mail2en/<slug>` (e.g. `mail2en/us-trip-2026-03`). Pass `tagIds` directly to `create_note` rather than tagging afterwards. Because the sections are spread across several notebooks, this tag is the *only* thing that unifies them — it is what makes re-runs safe and lets the user bulk-delete a bad run with one search. Create it once with `create_tag`.
 
-Attachments — boarding passes, visa letters — attach to the relevant reference note via `start_attachment_upload` → `finalize_attachment`. If the Gmail tools cannot hand you attachment bytes, do not fail the run: note the gap in the note body ("2 PDFs not transferred — see original email") and report it at the end.
+**Attachments** — visa letters, tickets, receipts — transfer in five steps, per file:
+
+1. `list_attachments(handle)` for the exact filenames.
+2. `save_attachment(handle, filename)` → returns `path`, `md5`, `sizeBytes`, `mimeType`.
+3. `start_attachment_upload(noteId, hash: md5, sizeBytes)`. If it comes back `alreadyUploaded: false`, do the two-step GCS resumable upload reading from `path` — bytes go disk-to-storage and never enter the conversation, which is why `save_attachment` returns a path rather than the file itself.
+4. `finalize_attachment(...)` with the same hash and size, plus `mimeType` and `filename`.
+5. `edit_note` to splice the returned `<en-media>` tag into the note's ENML.
+
+Step 5 is the one that gets skipped. `finalize_attachment` registers the resource on the note but does **not** put it in the body — miss the `edit_note` and the file is attached yet invisible.
+
+If an attachment cannot be transferred, do not fail the run: note the gap in the note body ("2 PDFs not transferred — see original email") and report it at the end.
 
 **Moving notes** (e.g. reorganising a prior run) is capped at **5 notes per `move_notes` call**. Batch accordingly.
 
@@ -149,7 +176,7 @@ All notes carry the tag `mail2en/us-trip-2026-03` — search it to see the whole
 
 If one decision in the correspondence turned out to be load-bearing — a fare rule dodged, a fee declined, a booking rescued — give it its own short section. That is the part worth re-reading in a year.
 
-The **Open items** section is the most valuable part. Populate it from what the sweep *failed* to find — missing insurance, an unbooked leg, a visa with no approval email, a thread that stops without an outcome. Gaps are what the user actually needs to see. Never leave it empty just because everything found looked fine; if there genuinely are no gaps, say "nothing outstanding found".
+The **Open items** section is the most valuable part. Populate it from what the sweep *failed* to find — missing insurance, an unbooked leg, a visa with no approval email, a correspondence that stops without an outcome. Gaps are what the user actually needs to see. Never leave it empty just because everything found looked fine; if there genuinely are no gaps, say "nothing outstanding found".
 
 ## Phase 6 — Reminders
 
@@ -191,5 +218,7 @@ Then report:
 This skill copies passport numbers, visa details, booking references, and addresses into Evernote. That is usually the point — but say so once, at the proposal step, when the emails contain identity documents.
 
 Default to **excluding** scannable credentials even when the user has not asked: entry QR codes, Apple Wallet passes, boarding-pass PDFs and images. They are useless once the date has passed and are the worst thing to leave lying in a synced note. Record that the ticket existed and where the original lives.
+
+This rule has teeth now that attachments genuinely transfer — an unexamined run really will copy a boarding pass into a synced note, so decide per file before calling `save_attachment`, not after.
 
 If the user asks for redaction, keep the note and mask the digits. If they ask you to keep references, keep them. Either way state the decision once in the report — do not make it for them silently in either direction.
